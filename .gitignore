@@ -5,3 +5,7 @@
 
 ## macos
 .DS_store
+
+## python
+__pycache__/
+*.pyc
