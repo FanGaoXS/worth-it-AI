@@ -23,7 +23,7 @@ class Env:
 
     rest_host: str
     rest_port: int
-    pg_checkpointer_dsn: str
+    dsn: str
 
     llm_mode: LLMMode
     llm_api_key: str
@@ -43,7 +43,7 @@ def _init_env():
         verbose=os.getenv("VERBOSE", "true").upper() == "TRUE",
         rest_host=os.getenv("REST_HOST", "localhost"),
         rest_port=int(os.getenv("REST_PORT", "8000")),
-        pg_checkpointer_dsn=os.getenv("PG_CHECKPOINTER_DSN", "localhost"),
+        dsn=os.getenv("DSN", "postgres://postgres@localhost:5432/worth-it?sslmode=disable"),
         llm_mode=LLMMode[os.getenv("LLM_MODE", "openai").upper()],
         llm_api_key=os.getenv("LLM_API_KEY", ""),
         llm_model_id=os.getenv("LLM_MODEL_ID", ""),

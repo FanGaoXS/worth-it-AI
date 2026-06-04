@@ -2,6 +2,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
+from domain.user import UserProfile
 from environment.environment import Env
 from tool.search import Search
 
@@ -9,9 +10,17 @@ SYSTEM_PROMPT_TEMPLATE = """
 你是一个挑剔的避坑专家。
 请结合已知的历史背景，以及本轮最新的联网引用数据，列举出这个选择可能存在的潜在风险、全网高频吐槽点。
 字数控制在100字以内，客观中立。
-
 {summary_block}
 {search_block}
+
+【👥 当前用户画像契约】
+- 身份标签: {role_identity}
+- 消费偏好: {consumption_level}
+- 核心诉求: {core_concern}
+
+【🛠️ 动态定制要求】
+1. 风险筛选侧重：必须切中用户的【核心诉求】与【消费偏好】（例如：面对"追求性价比"的用户，重点揭露高昂的隐形后期维护成本；面对"实用省心"的用户，重点吐槽繁琐的配置流程）。
+2. 语言表达风格：措辞的专业度或通俗度需要匹配用户的【身份标签】。
 """
 
 
@@ -29,7 +38,13 @@ class ScoutAgent:
         )
         self._search = search
 
-    def invoke(self, query: str, history_messages: list, summary: str = "") -> AIMessage:
+    def invoke(
+            self,
+            query: str,
+            history_messages: list,
+            user_profile: UserProfile,
+            summary: str = "",
+    ) -> AIMessage:
         search_response = self._search.search(f"{query} 缺点 吐槽 风险 避坑")
 
         summary_block = f"\n[前情提要（长效记忆）]:\n{summary}\n" if summary else ""
@@ -37,6 +52,9 @@ class ScoutAgent:
         system_prompt = SYSTEM_PROMPT_TEMPLATE.format(
             summary_block=summary_block,
             search_block=search_block,
+            role_identity=user_profile.role_identity,
+            consumption_level=user_profile.consumption_level,
+            core_concern=user_profile.core_concern,
         )
 
         messages = [SystemMessage(content=system_prompt)] + history_messages

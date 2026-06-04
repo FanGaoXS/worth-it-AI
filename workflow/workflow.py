@@ -4,7 +4,6 @@ from typing import (
     Sequence,
 )
 
-import psycopg
 from langchain_core.messages import (
     BaseMessage,
     RemoveMessage,
@@ -18,11 +17,14 @@ from langgraph.graph import (
     add_messages,
 )
 from langgraph.graph.state import CompiledStateGraph
+from psycopg import Connection
+from psycopg_pool import ConnectionPool
 
 from agent.calculator import CalculatorAgent
 from agent.scout import ScoutAgent
 from agent.summarizer import SummarizerAgent
 from agent.verdict import VerdictAgent
+from domain.user import UserProfile
 from environment.environment import Env
 
 
@@ -37,11 +39,12 @@ class AgentStatePatch(TypedDict, total=False):
 # 状态在所有 Agent 节点之间流转，每个 Agent 都可以读取并往里追加内容
 class AgentState(AgentStatePatch):
     query: str
+    user_profile: dict
 
 
 class Workflow:
-    _env: Env
-    _pg_conn: psycopg.Connection
+    _pool: ConnectionPool
+    _conn: Connection
 
     _scout_agent: ScoutAgent
     _calculator_agent: CalculatorAgent
@@ -51,13 +54,15 @@ class Workflow:
     def __init__(
             self,
             env: Env,
+            pool: ConnectionPool,
             scout_agent: ScoutAgent,
             calculator_agent: CalculatorAgent,
             verdict_agent: VerdictAgent,
             summarizer_agent: SummarizerAgent,
     ):
-        self._env = env
-        self._pg_conn = psycopg.connect(env.pg_checkpointer_dsn, autocommit=True)
+        self._pool = pool
+        self._conn = self._pool.getconn()
+        self._conn.autocommit = True
 
         self._scout_agent = scout_agent
         self._calculator_agent = calculator_agent
@@ -65,7 +70,7 @@ class Workflow:
         self._summarizer_agent = summarizer_agent
 
     def _setup_pg_checkpointer(self) -> PostgresSaver:
-        checkpointer = PostgresSaver(self._pg_conn)
+        checkpointer = PostgresSaver(self._conn)
         checkpointer.setup()
 
         return checkpointer
@@ -87,16 +92,17 @@ class Workflow:
         return graph.compile(checkpointer=self._setup_pg_checkpointer())
 
     def close(self):
-        if self._pg_conn and not self._pg_conn.closed:
-            self._pg_conn.close()
+        if self._conn:
+            self._pool.putconn(self._conn)
 
     # 2. 定义各个 Agent 的节点（Nodes）
     def _scout_node(self, state: AgentState) -> AgentStatePatch:
-        summary = state.get("summary", "")
+        user_profile = UserProfile.model_validate(state.get("user_profile"))
         ai_message = self._scout_agent.invoke(
             query=state["query"],
             history_messages=state["messages"],
-            summary=summary
+            user_profile=user_profile,
+            summary=state.get("summary", "")
         )
         return {"messages": [ai_message]}
 
@@ -152,6 +158,7 @@ class Workflow:
 
 def new(
         env: Env,
+        pool: ConnectionPool,
         scout_agent: ScoutAgent,
         calculator_agent: CalculatorAgent,
         verdict_agent: VerdictAgent,
@@ -159,6 +166,7 @@ def new(
 ) -> Workflow:
     wf = Workflow(
         env,
+        pool,
         scout_agent,
         calculator_agent,
         verdict_agent,

@@ -1,9 +1,10 @@
 from fastapi import FastAPI
+from starlette import status
 from starlette.middleware.cors import CORSMiddleware
 
 from environment.environment import Env
 from rest.handler import Handler
-from rest.model.model import ChatResponse
+from rest.model import model
 
 
 class RestServer:
@@ -32,7 +33,20 @@ class RestServer:
 
     def _register_handlers(self):
         self._s.get("/ping")(self._handler.ping)
-        self._s.post("/api/v1/chat", response_model=ChatResponse)(self._handler.chat)
+
+        self._s.post(
+            "/api/v1/user/register",
+            response_model=model.Response[model.RegisterUserResponse],
+            status_code=status.HTTP_201_CREATED,
+            summary="注册用户"
+        )(self._handler.register_user)
+
+        self._s.post(
+            "/api/v1/chat",
+            response_model=model.Response[model.ChatResponse],
+            status_code=status.HTTP_201_CREATED,
+            summary="智能体对话"
+        )(self._handler.chat)
 
     @property
     def app(self) -> FastAPI:
