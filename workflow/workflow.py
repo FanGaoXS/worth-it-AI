@@ -9,6 +9,7 @@ from langchain_core.messages import (
     RemoveMessage,
     HumanMessage,
 )
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import (
     StateGraph,
@@ -89,16 +90,16 @@ class Workflow:
         graph.add_edge("verdict", "summarizer")
         graph.add_edge("summarizer", END)
 
-        return graph.compile(checkpointer=self._setup_pg_checkpointer())
+        return graph.compile(checkpointer=MemorySaver())
 
     def close(self):
         if self._conn:
             self._pool.putconn(self._conn)
 
     # 2. 定义各个 Agent 的节点（Nodes）
-    def _scout_node(self, state: AgentState) -> AgentStatePatch:
+    async def _scout_node(self, state: AgentState) -> AgentStatePatch:
         user_profile = UserProfile.model_validate(state.get("user_profile"))
-        ai_message = self._scout_agent.invoke(
+        ai_message = await self._scout_agent.ainvoke(
             query=state["query"],
             history_messages=state["messages"],
             user_profile=user_profile,
@@ -159,17 +160,17 @@ class Workflow:
 def new(
         env: Env,
         pool: ConnectionPool,
-        scout_agent: ScoutAgent,
-        calculator_agent: CalculatorAgent,
-        verdict_agent: VerdictAgent,
-        summarizer_agent: SummarizerAgent,
+        scout: ScoutAgent,
+        calculator: CalculatorAgent,
+        verdict: VerdictAgent,
+        summarizer: SummarizerAgent,
 ) -> Workflow:
     wf = Workflow(
         env,
         pool,
-        scout_agent,
-        calculator_agent,
-        verdict_agent,
-        summarizer_agent,
+        scout,
+        calculator,
+        verdict,
+        summarizer,
     )
     return wf

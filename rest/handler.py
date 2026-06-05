@@ -77,7 +77,7 @@ class Handler:
         try:
             # 3. 异步触发图的流转：scout -> calculator -> verdict
             # ainvoke 会自动在节点间传递 state，并在每个节点结束后自动 merge 你的 AgentStatePatch
-            final_state = self._agent.invoke(initial_state, config=config)
+            final_state = await self._agent.ainvoke(initial_state, config=config)
             final_messages = final_state.get("messages", [])
 
             # 4. 逆序优雅提取：大模型在最后一轮吐出的热乎报告一定是排在消息流最末尾的。

@@ -1,10 +1,11 @@
+from typing import Any
+
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from domain.user import UserProfile
 from environment.environment import Env
-from tool.search import Search
 
 SYSTEM_PROMPT_TEMPLATE = """
 你是一个挑剔的避坑专家。
@@ -27,25 +28,33 @@ SYSTEM_PROMPT_TEMPLATE = """
 class ScoutAgent:
     """舆情避坑专家"""
     _llm: BaseChatModel
-    _search: Search
+    _search: Any
 
-    def __init__(self, env: Env, search: Search):
+    def __init__(self, env: Env, mcp_tools: list):
         self._llm = ChatOpenAI(
             model=env.llm_model_id,
             api_key=env.llm_api_key,
             base_url=env.llm_base_url,
             temperature=0.4,
         )
-        self._search = search
+        self._search = next(
+            (t for t in mcp_tools if "search" in t.name.lower()),
+            None
+        )
+        if not self._search:
+            raise ValueError("🚨 基础设施配置错误：未在 MCP 中检测到联网搜索工具！")
 
-    def invoke(
+    async def ainvoke(
             self,
             query: str,
             history_messages: list,
             user_profile: UserProfile,
             summary: str = "",
     ) -> AIMessage:
-        search_response = self._search.search(f"{query} 缺点 吐槽 风险 避坑")
+        result = await self._search.ainvoke({
+            "query": f"{query} 缺点 吐槽 风险 避坑",
+        })
+        search_response = result if isinstance(result, str) else getattr(result, "content", str(result))
 
         summary_block = f"\n[前情提要（长效记忆）]:\n{summary}\n" if summary else ""
         search_block = f"\n[全网实时动态引用数据]:\n{search_response}" if search_response else ""
@@ -58,7 +67,7 @@ class ScoutAgent:
         )
 
         messages = [SystemMessage(content=system_prompt)] + history_messages
-        response = self._llm.invoke(messages)
+        response = await self._llm.ainvoke(messages)
         return AIMessage(
             content=f"【避坑风险报告】:\n{response.content}",
             name="scout"
