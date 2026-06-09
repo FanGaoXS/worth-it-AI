@@ -1,7 +1,8 @@
 import asyncio
 
 import uvicorn
-from psycopg_pool import ConnectionPool
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 
 from agent.calculator import CalculatorAgent
 from agent.scout import ScoutAgent
@@ -17,12 +18,21 @@ from workflow.workflow import new as new_workflow
 
 async def main():
     env = get_env()
-    pool = ConnectionPool(env.dsn, min_size=2, max_size=10)
-    pool.open()
+    pool = AsyncConnectionPool(
+        env.dsn,
+        min_size=2,
+        max_size=10,
+        open=False,  # 延迟打开
+        kwargs={
+            "autocommit": True,
+            "row_factory": dict_row,
+        }
+    )
+    await pool.open()
 
     mcp = new_mcp(env)
     await mcp.load_tools()
-    storage = new_storage(env, pool)
+    storage = await  new_storage(env, pool)
 
     wf = new_workflow(
         env,
@@ -32,7 +42,7 @@ async def main():
         VerdictAgent(env),
         SummarizerAgent(env),
     )
-    agent = wf.compile()
+    agent = await wf.compile()
 
     handler = new_handler(env, agent, storage)
     rest = new_rest(env, handler)
@@ -47,8 +57,7 @@ async def main():
     try:
         await server.serve()
     finally:
-        wf.close()
-        pool.close()
+        await pool.close()
         print("💡 server shutdown")
 
 

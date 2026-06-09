@@ -36,7 +36,7 @@ class Handler:
             core_concern=req.core_concern,
             role_identity=req.role_identity,
         )
-        self._storage.save_profile(profile)
+        await self._storage.save_profile(profile)
         return model.Response(
             code=status.HTTP_201_CREATED,
             message="success",
@@ -53,7 +53,7 @@ class Handler:
         处理智能体决策流的 HTTP 请求
         """
 
-        user_profile = self._storage.get_profile(req.user_id)
+        user_profile = await self._storage.get_profile(req.user_id)
         if user_profile is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,

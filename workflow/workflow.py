@@ -9,8 +9,7 @@ from langchain_core.messages import (
     RemoveMessage,
     HumanMessage,
 )
-from langgraph.checkpoint.memory import MemorySaver
-from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import (
     StateGraph,
     START,
@@ -18,8 +17,7 @@ from langgraph.graph import (
     add_messages,
 )
 from langgraph.graph.state import CompiledStateGraph
-from psycopg import Connection
-from psycopg_pool import ConnectionPool
+from psycopg_pool import AsyncConnectionPool
 
 from agent.calculator import CalculatorAgent
 from agent.scout import ScoutAgent
@@ -44,8 +42,7 @@ class AgentState(AgentStatePatch):
 
 
 class Workflow:
-    _pool: ConnectionPool
-    _conn: Connection
+    _pool: AsyncConnectionPool
 
     _scout_agent: ScoutAgent
     _calculator_agent: CalculatorAgent
@@ -55,28 +52,20 @@ class Workflow:
     def __init__(
             self,
             env: Env,
-            pool: ConnectionPool,
+            pool: AsyncConnectionPool,
             scout_agent: ScoutAgent,
             calculator_agent: CalculatorAgent,
             verdict_agent: VerdictAgent,
             summarizer_agent: SummarizerAgent,
     ):
         self._pool = pool
-        self._conn = self._pool.getconn()
-        self._conn.autocommit = True
 
         self._scout_agent = scout_agent
         self._calculator_agent = calculator_agent
         self._verdict_agent = verdict_agent
         self._summarizer_agent = summarizer_agent
 
-    def _setup_pg_checkpointer(self) -> PostgresSaver:
-        checkpointer = PostgresSaver(self._conn)
-        checkpointer.setup()
-
-        return checkpointer
-
-    def compile(self) -> CompiledStateGraph:
+    async def compile(self) -> CompiledStateGraph:
         graph = StateGraph(AgentState)
 
         graph.add_node("scout", self._scout_node)
@@ -90,11 +79,9 @@ class Workflow:
         graph.add_edge("verdict", "summarizer")
         graph.add_edge("summarizer", END)
 
-        return graph.compile(checkpointer=MemorySaver())
-
-    def close(self):
-        if self._conn:
-            self._pool.putconn(self._conn)
+        checkpointer = AsyncPostgresSaver(self._pool)
+        await checkpointer.setup()
+        return graph.compile(checkpointer=checkpointer)
 
     # 2. 定义各个 Agent 的节点（Nodes）
     async def _scout_node(self, state: AgentState) -> AgentStatePatch:
@@ -159,7 +146,7 @@ class Workflow:
 
 def new(
         env: Env,
-        pool: ConnectionPool,
+        pool: AsyncConnectionPool,
         scout: ScoutAgent,
         calculator: CalculatorAgent,
         verdict: VerdictAgent,
