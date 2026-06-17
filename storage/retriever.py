@@ -1,0 +1,109 @@
+from abc import ABC
+
+from asyncpg import DuplicateTableError
+from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
+from langchain_core.vectorstores import VectorStoreRetriever
+from langchain_postgres import PGVectorStore, PGEngine
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from environment.environment import Env
+from logger.logger import Logger
+
+
+class Retriever(ABC):
+
+    async def save_documents(self, raw_text: str, metadata: dict = None) -> int:
+        pass
+
+    async def search_documents(self, query: str, top_k: int = 3) -> list[Document]:
+        pass
+
+    def as_retriever(self, top_k: int = 3) -> VectorStoreRetriever:
+        pass
+
+
+class PostgresRetriever(Retriever):
+    _vector_store: PGVectorStore
+    _text_splitter: RecursiveCharacterTextSplitter
+
+    def __init__(self, env: Env, vector_store: PGVectorStore):
+        self._vector_store = vector_store
+        self._text_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=500,
+            chunk_overlap=50,
+        )
+
+    async def save_documents(self, raw_text: str, metadata: dict = None) -> int:
+        """
+        核心写入方法：简单的切片，直接一句话写入 DB
+        """
+        if not raw_text or not raw_text.strip():
+            return 0
+
+        # 1. 切碎文本
+        chunks = self._text_splitter.split_text(raw_text)
+        if not chunks:
+            return 0
+
+        # 2. 包装为标准的 Document（安全地进行元数据浅拷贝）
+        base_meta = metadata or {}
+        documents = []
+        for i, chunk in enumerate(chunks):
+            chunk_meta = base_meta.copy()
+            chunk_meta["chunk_index"] = i
+            documents.append(Document(page_content=chunk, metadata=chunk_meta))
+
+        try:
+            await self._vector_store.aadd_documents(documents)
+
+            return len(documents)
+
+        except Exception as e:
+            raise e
+
+    async def search_documents(self, query: str, top_k: int = 3) -> list[Document]:
+        return await self._vector_store.asimilarity_search(query, k=top_k)
+
+    def as_retriever(self, top_k: int = 3) -> VectorStoreRetriever:
+        """
+        向外暴露标准的 LangChain Retriever 对象。
+        适用于需要直接对接 LangChain 链或 LangGraph 组件的场景。
+        """
+        return self._vector_store.as_retriever(search_kwargs={"k": top_k})
+
+
+async def new(
+        env: Env,
+        embeddings: Embeddings,
+        logger: Logger,
+) -> Retriever:
+    table_name = "knowledge_vectors"
+    dsn = env.dsn.replace("postgres://", "postgresql+asyncpg://").replace("sslmode=disable", "")
+    engine = create_async_engine(
+        dsn,
+        pool_size=10,
+        max_overflow=5
+    )
+    pg_engine = PGEngine.from_engine(engine)
+    try:
+        await pg_engine.ainit_vectorstore_table(
+            table_name=table_name,
+            vector_size=1024,
+        )
+    except (ProgrammingError, DuplicateTableError) as e:
+        if "already exists" in str(e):
+            logger.info(f"vector store: {table_name} already exists, do nothing")
+        else:
+            raise e
+    vector_store = await PGVectorStore.create(
+        engine=pg_engine,
+        table_name=table_name,
+        embedding_service=embeddings,
+    )
+    return PostgresRetriever(
+        env=env,
+        vector_store=vector_store,
+    )

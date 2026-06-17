@@ -1,0 +1,14 @@
+version: "3"
+services:
+  my-db:
+    image: pgvector/pgvector:pg16
+    restart: on-failure
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_HOST_AUTH_METHOD=trust # only use in local
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+volumes:
+  db-data:

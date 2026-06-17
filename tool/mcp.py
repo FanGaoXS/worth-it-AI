@@ -25,7 +25,6 @@ class MCPManager:
     async def load_tools(self):
         """唯一需要的异步初始化：去各大底层微服务‘盘点’工具"""
         self._tools = await self._client.get_tools()
-        print("💡 mcp tools loaded")
 
     def get_tools(self) -> list:
         return self._tools
