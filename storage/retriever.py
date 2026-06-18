@@ -28,6 +28,7 @@ class Retriever(ABC):
 class PostgresRetriever(Retriever):
     _vector_store: PGVectorStore
     _text_splitter: RecursiveCharacterTextSplitter
+    _distance_threshold: float
 
     def __init__(self, env: Env, vector_store: PGVectorStore):
         self._vector_store = vector_store
@@ -35,6 +36,7 @@ class PostgresRetriever(Retriever):
             chunk_size=500,
             chunk_overlap=50,
         )
+        self._distance_threshold = env.embd_distance_threshold
 
     async def save_documents(self, raw_text: str, metadata: dict = None) -> int:
         """
@@ -65,7 +67,16 @@ class PostgresRetriever(Retriever):
             raise e
 
     async def search_documents(self, query: str, top_k: int = 3) -> list[Document]:
-        return await self._vector_store.asimilarity_search(query, k=top_k)
+        docs_with_scores = await self._vector_store.asimilarity_search_with_score(query, k=top_k)
+
+        valid_docs = []
+        for doc, distance in docs_with_scores:
+            # 🟢 工业级硬截断：余弦距离越小越好。
+            # 0.4 是一个很好的初始黄金阈值，你可以根据测试 case 调整（如 0.35 或 0.45）
+            if distance < self._distance_threshold:
+                valid_docs.append(doc)
+
+        return valid_docs
 
     def as_retriever(self, top_k: int = 3) -> VectorStoreRetriever:
         """

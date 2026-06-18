@@ -33,6 +33,7 @@ class Env:
 
     embd_api_key: str
     embd_model_id: str
+    embd_distance_threshold: float
 
     search_mode: SearchMode
     tavily_api_key: str
@@ -55,6 +56,7 @@ def _init_env():
         llm_base_url=os.getenv("LLM_BASE_URL", ""),
         embd_api_key=os.getenv("EMBD_API_KEY", ""),
         embd_model_id=os.getenv("EMBD_MODEL_ID", ""),
+        embd_distance_threshold=float(os.getenv("EMBD_DISTANCE_THRESHOLD", "0.4")),
         search_mode=SearchMode[os.getenv("SEARCH_MODE", "noop").upper()],
         tavily_api_key=os.getenv("TAVILY_API_KEY", ""),
     )
